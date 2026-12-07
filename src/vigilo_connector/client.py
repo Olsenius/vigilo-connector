@@ -2061,24 +2061,70 @@ class VigiloClient:
                     )
         return out
 
-    def read_post_attachments(self, post_id: str, max_chars: int = 40000) -> list:
-        """Last ned og les vedleggene i et oppslag/nyhetspost (news_feed).
+    def read_post_attachments(self, post_id: str, max_chars: int = 40000,
+                              item_type: str = "") -> list:
+        """Last ned og les vedleggene i eit element frå news_feed.
 
         Ukeplanen legges typisk ut her som en fler-ukers PDF (f.eks. «uke 36-38»),
-        ikke som en meldingstråd. Vedleggene lastes ned fra web-API-et med auth
-        (ikke SAS-URL som i meldinger). `post_id` er `id`-feltet fra `news_feed`.
+        ikke som en meldingstråd. `post_id` er `id`-feltet fra `news_feed`.
+        Oppslag (`post`) hentes fra web-API-et med auth. Pedagogiske planar
+        (`pedagogicalPlan`, t.d. månadsplan i barnehagen) finst ikkje der:
+        /api/posts/<id> gir då 404/502, så vi fell tilbake til plan-endepunktet.
         """
-        post = self.web_get_json(f"/api/posts/{post_id}")
+        if item_type == "pedagogicalPlan":
+            return self.read_pedagogical_plan_attachments(post_id, max_chars)
+        try:
+            post = self.web_get_json(f"/api/posts/{quote(post_id, safe='')}")
+        except httpx.HTTPStatusError as post_error:
+            if item_type or post_error.response.status_code not in {400, 404, 502}:
+                raise
+            try:
+                return self.read_pedagogical_plan_attachments(post_id, max_chars)
+            except httpx.HTTPStatusError:
+                raise post_error from None
+
+        def download(att: dict) -> httpx.Response:
+            return self.web_get(f"/api/posts/{quote(post_id, safe='')}/attachments/"
+                                f"{quote(str(att['id']), safe='')}")
+
+        return self._read_attachments(post.get("attachments", []), download, max_chars)
+
+    def read_pedagogical_plan_attachments(self, plan_id: str, max_chars: int = 40000) -> list:
+        """Les vedlegga til ein pedagogisk plan (news_feed-type `pedagogicalPlan`).
+
+        Som Android-appen (GetPedagogicalPlanAttachmentUseCase → downloadFile):
+        planen kjem frå app-gatewayen, og kvart vedlegg blir lasta ned frå si
+        eiga `url`. Relative og gateway-URL-ar får app-auth, filestorage-URL-ar
+        ingen auth (som AuthInterceptor). Andre vertar blir henta utan auth,
+        slik at app-tokenet aldri går til ein ukjend vert.
+        """
+        plan = self.get_json(f"/api/pedagogical-plans/{quote(plan_id, safe='')}")
+        if not isinstance(plan, dict):
+            raise ValueError("Ugyldig svar frå Vigilo for pedagogisk plan.")
+        gateway = httpx.URL(API_BASE).host
+
+        def download(att: dict) -> httpx.Response:
+            url = httpx.URL(att["url"])
+            if not url.is_absolute_url or url.host == gateway or is_filestorage(url):
+                return self.get(str(url))
+            return logged_get(str(url), origin="attachment", timeout=60, follow_redirects=True)
+
+        return self._read_attachments(plan.get("attachments", []), download, max_chars,
+                                      key="url")
+
+    @staticmethod
+    def _read_attachments(attachments, download, max_chars: int, key: str = "id") -> list:
         out = []
-        for att in post.get("attachments", []):
+        for att in attachments if isinstance(attachments, list) else []:
+            if not isinstance(att, dict):
+                continue
             name = att.get("name")
             mime = att.get("mimeType", "")
-            aid = att.get("id")
-            if not aid:
-                out.append({"name": name, "mimeType": mime, "note": "mangler id"})
+            if not att.get(key):
+                out.append({"name": name, "mimeType": mime, "note": f"mangler {key}"})
                 continue
             try:
-                r = self.web_get(f"/api/posts/{post_id}/attachments/{aid}")
+                r = download(att)
                 r.raise_for_status()
                 text = _attachment_to_text(r.content, mime, name)
                 if text is None:

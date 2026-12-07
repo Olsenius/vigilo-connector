@@ -29,6 +29,7 @@ _DYNAMIC_ROUTES = (
     (r'/api/scheduling-events/[^/]+/student', '/api/scheduling-events/{childId}/student'),
     (r'/api/posts/[^/]+/attachments/[^/]+', '/api/posts/{postId}/attachments/{attachmentId}'),
     (r'/api/posts/[^/]+', '/api/posts/{postId}'),
+    (r'/api/pedagogical-plans/[^/]+', '/api/pedagogical-plans/{planId}'),
 )
 
 

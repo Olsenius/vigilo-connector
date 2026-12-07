@@ -318,14 +318,18 @@ def read_message_attachments(thread_uid: str) -> str:
     )
 
 
-def read_post_attachments(post_id: str) -> str:
-    """Last ned og les vedleggene i et oppslag/«Siste nytt»-post (PDF/docx→tekst).
+def read_post_attachments(post_id: str, item_type: str = "") -> str:
+    """Last ned og les vedleggene i et element fra «Siste nytt» (PDF/docx→tekst).
 
     Ukeplanen legges typisk ut som et oppslag med et fler-ukers PDF-vedlegg
-    (f.eks. «uke 36-38»), IKKE som en meldingstråd. Bruk `id`-feltet fra
-    `news_feed` som post_id. Returnerer utdratt tekst per vedlegg.
+    (f.eks. «uke 36-38»), IKKE som en meldingstråd. Barnehagens månedsplan
+    kommer som en pedagogisk plan. Bruk `id` fra `news_feed` som post_id og
+    gjerne `type` derfra som item_type ("post" eller "pedagogicalPlan"); tom
+    item_type prøver oppslag først og deretter pedagogisk plan.
+    Returnerer utdratt tekst per vedlegg.
     """
-    return _json(client().read_post_attachments(post_id), ensure_ascii=False, indent=2)
+    return _json(client().read_post_attachments(post_id, item_type=item_type),
+                 ensure_ascii=False, indent=2)
 
 
 def api_get(path: str, params_json: str = "{}") -> str:
@@ -365,7 +369,8 @@ def news_feed(child_id: str, before_date: str = "", page_size: int = 50,
 
     Nyaste først, element før before_date (YYYY-MM-DD, eksklusiv; tom = i dag og eldre).
     page_size 1–50 tel òg inn-/utsjekk, som er skjult med mindre include_check_ins=true.
-    Bla vidare med before_date=nextBeforeDate (null = ingen eldre). Vedlegg: read_post_attachments.
+    Bla vidare med before_date=nextBeforeDate (null = ingen eldre).
+    Vedlegg (òg på pedagogiske planar): read_post_attachments(id, type).
     """
     return _json(
         client().news_feed(child_id, before_date or None, page_size, include_check_ins),
